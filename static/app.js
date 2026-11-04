@@ -1935,7 +1935,8 @@ function setupLayerFilters() {
     document.querySelectorAll("#layerFilterChips button[data-side]").forEach(btn => btn.addEventListener("click", () => switchLayerSide(btn.dataset.side)));
 }
 
-// Generator-Schalter ↔ Lagen der aktiven Seite (Bohrungen beidseitig)
+// Generator-Schalter ↔ Lagen der aktiven Seite (Bohrungen beidseitig); nur bei Nutzer-Umschaltung abgleichen,
+// nicht beim Neuladen/Seitenwechsel (sonst übernimmt der Editor ausgeblendete Lagen der anderen Seite und bleibt leer)
 const PREVIEW_LAYERS = {
     chkPrevCopper: l => l.type === "copper",
     chkPrevPaste: l => l.type === "paste",
@@ -1965,6 +1966,7 @@ function switchLayerSide(side) {
         if (isSideSwitchLayer(l) && (l.side === "top" || l.side === "bot")) setLayerVisible(l, l.side === side);
     }
     renderLayerTable();
+    syncPreviewFromLayers();
     render();
 }
 function updateSideSwitch() {
@@ -1993,7 +1995,6 @@ function renderLayerTable() {
     const countBadge = document.getElementById("layerCountBadge");
     if (countBadge) countBadge.innerText = state.layers.length;
     updateSideSwitch();
-    syncPreviewFromLayers();
 
     // Bei Suche/Filter alle passenden Gruppen aufgeklappt zeigen
     const filtering = layerUi.search.trim() !== "" || layerUi.filter !== "all";
@@ -2023,6 +2024,7 @@ function renderLayerTable() {
             const on = visibleCount === 0;
             for (const l of members) setLayerVisible(l, on);
             renderLayerTable();
+            syncPreviewFromLayers();
             render();
         });
         tbody.appendChild(gr);
@@ -2068,6 +2070,7 @@ function layerRow(layer) {
         chk.addEventListener("change", (e) => {
             setLayerVisible(layer, e.target.checked);
             renderLayerTable();
+            syncPreviewFromLayers();
             render();
         });
 
@@ -6455,6 +6458,7 @@ async function switchSide(side, opts = {}) {
     if (side === state.side) return;
     const res = await fetch("/api/side", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ side, keep_layers: true }) });
     if (!res.ok) return;
+    state.side = side; // vor loadLayers: der Abgleich der Show-Schalter braucht schon die neue Seite
     setPackageHighlight(null);
     state.selectedApertureId = null;
     state.selectedAperture = null;
