@@ -1900,7 +1900,7 @@ const LAYER_GROUPS = [
 ];
 // Stencil-Lage aus dem ODB (nicht unsere top_stencil / bot_stencil)
 const isOdbStencil = (l) => l.type !== "paste" && /stencil/i.test(l.name) && !/_copy$/i.test(l.name);
-const layerUi = { search: "", filter: "all", collapsed: null };
+const layerUi = { search: "", filter: "all", collapsed: null, side: null };
 
 function layerGroupOf(layer) {
     // Aufbau-Lagen zuerst prüfen, damit Coverlay/Stiffener nicht unter "Sonstige" landen
@@ -1944,7 +1944,9 @@ const PREVIEW_LAYERS = {
     chkPrevComponent: l => l.type === "component" && /^comp/i.test(l.name),
     chkPrevDrills: l => l.type === "drill",
 };
-const previewSideLayers = (test) => state.layers.filter(l => test(l) && (l.side === (state.side || "top") || (l.type === "drill" && l.side === "both")));
+// Lagen des TOP/BOT-Schalters folgen der geschalteten Seite, die übrigen der Arbeitsseite (sonst schaltet BOT die Editor-Pads aus)
+const previewSide = (l) => (isSideSwitchLayer(l) && layerUi.side) || state.side || "top";
+const previewSideLayers = (test) => state.layers.filter(l => test(l) && (l.side === previewSide(l) || (l.type === "drill" && l.side === "both")));
 function syncPreviewFromLayers() {
     for (const [id, test] of Object.entries(PREVIEW_LAYERS)) {
         const chk = document.getElementById(id);
@@ -1958,6 +1960,7 @@ function syncPreviewFromLayers() {
 // TOP/BOT-Schnellschalter: nur Sichtbarkeit von COMP, Stencil (unsere Paste) und Solder; keine Ansicht, kein Spiegeln
 const isSideSwitchLayer = l => l.type === "paste" || l.type === "mask" || (l.type === "component" && /^comp/i.test(l.name));
 function switchLayerSide(side) {
+    layerUi.side = side;
     for (const l of state.layers) {
         if (isSideSwitchLayer(l) && (l.side === "top" || l.side === "bot")) setLayerVisible(l, l.side === side);
     }
