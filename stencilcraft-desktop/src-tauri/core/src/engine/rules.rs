@@ -39,14 +39,24 @@ pub fn take_existing_rounded(rule: &PackageRule, rectangle: bool, cx: f64, cy: f
 
 /// Schräge oder nicht rechteckige Pads (das Polygon füllt sein umschließendes Rechteck nicht):
 /// Die Regelformen sind achsparallel, daher wird die echte Kontur um das Undersize nach innen versetzt.
-/// Abgerundete Rechtecke (Füllgrad ≥ 95 %) laufen weiter über die normale Regel.
+/// Abgerundete Rechtecke (Füllgrad ≥ 95 % oder gerade Kante an allen vier Seiten) laufen weiter über die normale Regel.
 pub fn shape_true_opening(pts: &[Pt], rule: &PackageRule) -> Option<Vec<Slice>> {
     if pts.len() < 3 || matches!(rule.rule_type.as_str(), "take_existing" | "ignore") {
         return None;
     }
     let (x0, y0, x1, y1) = bounds(pts);
     let area = polygon_area(pts);
-    if area >= 0.95 * ((x1 - x0) * (y1 - y0)).max(1e-12) {
+    // Füllgrad allein reicht nicht: kleines Quadrat mit großem Eckradius (BGA 0,30 / r 0,07) liegt knapp darunter
+    // gerade Kante an jeder Seite: Punkte auf der Seite überspannen ≥ 25 % ihrer Länge (Bogenkuppe gedrehter Pads nicht)
+    let eps = 1e-3 * (x1 - x0).max(y1 - y0);
+    let edge = |on_side: &dyn Fn(&Pt) -> bool, along: fn(&Pt) -> f64, len: f64| {
+        let v: Vec<f64> = pts.iter().filter(|p| on_side(p)).map(along).collect();
+        v.iter().cloned().fold(f64::MIN, f64::max) - v.iter().cloned().fold(f64::MAX, f64::min) >= 0.25 * len
+    };
+    let (w, h) = (x1 - x0, y1 - y0);
+    let axis_rect = edge(&|p| (p.0 - x0).abs() < eps, |p| p.1, h) && edge(&|p| (p.0 - x1).abs() < eps, |p| p.1, h)
+        && edge(&|p| (p.1 - y0).abs() < eps, |p| p.0, w) && edge(&|p| (p.1 - y1).abs() < eps, |p| p.0, w);
+    if area >= 0.95 * ((x1 - x0) * (y1 - y0)).max(1e-12) || (axis_rect && area >= 0.98 * polygon_area(&convex_hull(pts))) {
         return None;
     }
     // Nicht konvexe Sonderformen unverändert lassen, das Versetzen über die Hülle würde sie füllen
@@ -818,6 +828,13 @@ mod tests {
         assert!((crate::engine::geometry::min_width(s[0].polygon_pts().unwrap()) - 0.35).abs() < 1e-4);
         // Achsparalleles abgerundetes Rechteck bleibt bei der normalen Regel
         assert!(shape_true_opening(&rounded_rect_pts(0.0, 0.0, 0.8, 0.4, 0.05), &rule).is_none());
+        // Kleines Quadrat mit großem Eckradius (Füllgrad < 95 %, wie BGA-Kundenpaste 0,30 / r ≈ 0,07 als 20-Eck) ebenso
+        let bga = rounded_rect_pts(0.0, 0.0, 0.3, 0.3, 0.08);
+        assert!(polygon_area(&bga) < 0.95 * 0.09, "Testform muss unter der Füllgrad-Schwelle liegen");
+        assert!(shape_true_opening(&bga, &rule).is_none());
+        // Gedrehtes abgerundetes Rechteck bleibt Sonderform, auch wenn eine Bogenkuppe zwei Punkte auf der Seite hat
+        let tilted = crate::engine::geometry::rotate_pts(&rounded_rect_pts(0.0, 0.0, 1.0, 1.7, 0.12), 0.0, 0.0, 10.0);
+        assert!(shape_true_opening(&tilted, &rule).is_some());
     }
 
     #[test]
