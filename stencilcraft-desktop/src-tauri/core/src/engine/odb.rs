@@ -683,7 +683,9 @@ pub fn parse_eda(content: &str) -> Vec<EdaPackage> {
                     finish_pin(&mut pkgs, &mut pin_pts, &mut pin_arc);
                 }
                 if let Some(pkg) = pkgs.last_mut() {
-                    let idx = p[1].parse::<i64>().unwrap_or(pkg.pins.len() as i64 + 1);
+                    // Nummer = Position im Package wie bei den Toeprints (TOP <Index>), nicht der Pin-Name:
+                    // Namen können fehlen, springen oder doppelt sein (z. B. Thermalpad "4" fünfmal)
+                    let idx = pkg.pins.len() as i64 + 1;
                     pkg.pins.push(EdaPin { pin: idx, x: r3(f(3).unwrap_or(0.0)), y: r3(f(4).unwrap_or(0.0)), w: 0.8, h: 0.8, round: false });
                     in_pin = true;
                 }
@@ -949,6 +951,15 @@ mod tests {
         assert_eq!(comps[0].refdes, "R1");
         assert_eq!(comps[0].pins.len(), 2);
         assert_eq!(comps[0].pins[1].0, 2);
+        // Doppelte/springende Pin-Namen: Nummer = Position, passend zu TOP <Index>
+        let pk = parse_eda("UNITS=MM
+PKG X 1 -1 -1 1 1
+PIN 1 S 0 0 0 U U
+PIN 4 S 1 0 0 U U
+PIN 4 S 2 0 0 U U
+PIN EP S 3 0 0 U U
+");
+        assert_eq!(pk[0].pins.iter().map(|p| p.pin).collect::<Vec<_>>(), vec![1, 2, 3, 4]);
     }
 
     #[test]
