@@ -933,12 +933,15 @@ impl StencilEngine {
                     (a.id, (q.0 - off.0, q.1 - off.1))
                 })
                 .collect();
-            for &(id, q) in &inst {
-                if mine.contains(&id) && !self.apertures[id].is_manually_overridden && pkg.is_ignored(q.0, q.1, 0.15) {
+            let qs: Vec<(f64, f64, f64, f64)> = inst.iter().map(|&(_, q)| (q.0, q.1, 0.0, 0.0)).collect();
+            // je ausgeblendetem Pad nur das nächste der Instanz (0,15 mm fängt Rundung der Kupfermitte; Fingerpads liegen enger)
+            for &p in &pkg.ignored_pads {
+                let Some(k) = nearest_pad(&qs, p).filter(|&k| (qs[k].0 - p.0).hypot(qs[k].1 - p.1) <= 0.15) else { continue };
+                let id = inst[k].0;
+                if mine.contains(&id) && !self.apertures[id].is_manually_overridden {
                     set.push((id, Vec::new()));
                 }
             }
-            let qs: Vec<(f64, f64, f64, f64)> = inst.iter().map(|&(_, q)| (q.0, q.1, 0.0, 0.0)).collect();
             let tpl_boxes: Vec<(f64, f64, f64, f64)> = tpl.iter().map(|&(x, y)| (x, y, 0.0, 0.0)).collect();
             for s in &pkg.freehand {
                 let Some(t) = nearest_pad(&tpl_boxes, geometry::centroid(s)) else { continue };
@@ -962,8 +965,9 @@ impl StencilEngine {
             self.apertures[id].custom_slices = Some(s);
         }
         for (id, s) in add {
-            // shortcut: Pad ohne Regelgeometrie (None = Kundenpaste) verliert hier die Kundenpaste; bei Bedarf Original als Slice übernehmen
-            self.apertures[id].custom_slices.get_or_insert_with(Vec::new).push(s);
+            // Pad ohne Regelgeometrie (None = Kundenpaste): Kundenform behalten, Skizze dazu
+            let base = edit::effective_slices(&self.apertures[id]);
+            self.apertures[id].custom_slices.get_or_insert(base).push(s);
         }
     }
 

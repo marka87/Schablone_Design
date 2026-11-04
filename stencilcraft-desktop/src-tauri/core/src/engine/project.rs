@@ -634,6 +634,7 @@ pub fn edit_label(method: &str, seg: &[&str], body: &Map<String, Value>) -> Opti
         ("POST", ["api", "package", n, "rule"]) => format!("Rule {n}"),
         ("POST", ["api", "package", n, "generate"]) => format!("Apply Rule {n}"),
         ("POST", ["api", "package", n, "rename"]) => format!("Rename {n}"),
+        ("POST", ["api", "package", n, "freehand"]) => format!("Freehand {n}"),
         ("POST" | "DELETE", ["api", "package", n, "pin", p, "override"]) => format!("Pin {p} of {n}"),
         ("POST" | "DELETE", ["api", "package", n, "pins", "override"]) => format!("Pins of {n} modified"),
         ("POST", ["api", "auto_classify"]) => "Auto Classification".into(),

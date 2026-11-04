@@ -1045,6 +1045,12 @@ mod tests {
         let paste = v["preview"]["paste"].as_array().unwrap();
         assert_eq!(paste.len(), 2, "1 Pad + 1 Skizze: {paste:?}");
         assert!(paste.iter().any(|s| s["type"] == "freehand" && s["pin"] == 1));
+        // Freihand ist ein Undo-Schritt und macht das Projekt ungespeichert
+        assert!(e.dirty && e.history.undo.last().is_some_and(|s| s.label == "Freehand CHIP"));
+        handle(&mut e, "POST", "/api/undo", &empty, &empty);
+        assert!(e.packages["CHIP"].ignored_pads.is_empty() && e.packages["CHIP"].freehand.is_empty(), "Undo stellt Freihand nicht zurück");
+        handle(&mut e, "POST", "/api/redo", &empty, &empty);
+        assert_eq!((e.packages["CHIP"].ignored_pads.len(), e.packages["CHIP"].freehand.len()), (1, 1));
         handle(&mut e, "POST", "/api/generate_all", &empty, &empty);
         let at = |e: &StencilEngine, x: f64| e.apertures.iter().find(|a| (a.cx - x).abs() < 0.01 && (a.cy - 10.0).abs() < 0.01).unwrap().custom_slices.clone().unwrap();
         assert!(at(&e, 10.851).is_empty(), "ausgeblendetes Pad hat Paste");
@@ -1060,12 +1066,42 @@ mod tests {
         // zweimal generieren: Skizze nicht doppelt
         handle(&mut e, "POST", "/api/generate_all", &empty, &empty);
         assert_eq!(at(&e, 9.149).iter().filter(|s| s.kind.as_deref() == Some("freehand")).count(), 1);
+        // Pad ohne Regelgeometrie (Take Existing = Kundenpaste): Kundenform bleibt, Skizze kommt dazu
+        e.packages.get_mut("CHIP").unwrap().rule = crate::engine::types::PackageRule { corner_radius: 0.0, ..crate::engine::types::PackageRule::with("take_existing", "Take Existing") };
+        handle(&mut e, "POST", "/api/generate_all", &empty, &empty);
+        let s1 = at(&e, 9.149);
+        assert_eq!(s1.len(), 2, "Kundenpaste + Skizze erwartet: {s1:?}");
+        assert!(s1.iter().any(|s| s.kind.as_deref() != Some("freehand") && (s.w - 1.2).abs() < 1e-6 && (s.h - 1.3).abs() < 1e-6), "Kundenpaste verloren: {s1:?}");
         // Bibliothek: speichern, leeren, laden
         e.save_customer_library("FreihandTest").unwrap();
         e.packages.get_mut("CHIP").unwrap().set_freehand(&json!({}));
         let (data, _) = e.read_library("FreihandTest", None).unwrap();
         e.apply_library(&data, "FreihandTest");
         assert_eq!((e.packages["CHIP"].ignored_pads.len(), e.packages["CHIP"].freehand.len()), (1, 1));
+    }
+
+    #[test]
+    fn freehand_hides_only_nearest_of_close_pads() {
+        use crate::engine::types::{ApertureItem, ComponentItem, PackageTemplate, PadRel};
+        let mut e = engine_with_chips();
+        let empty = Map::new();
+        for a in e.apertures.iter_mut().filter(|a| (a.cx - 10.0).abs() < 1.0 && (a.cy - 10.0).abs() < 1.0) {
+            (a.component_id, a.package_name, a.pin_number) = ("C1".into(), "CHIP".into(), if a.cx < 10.0 { 1 } else { 2 });
+        }
+        // Fingerpad 0,1 mm neben Pad 2 (beide im alten 0,15-mm-Fangradius); Fingerpad ausblenden darf Pad 2 nicht treffen
+        let mut f = ApertureItem::new(e.apertures.len(), "rectangle", 10.951, 10.0, 0.08, 0.3);
+        (f.component_id, f.package_name, f.pin_number) = ("C1".into(), "CHIP".into(), 3);
+        e.apertures.push(f);
+        e.components.push(ComponentItem { refdes: "C1".into(), package: "CHIP".into(), cx: 10.0, cy: 10.0, width: 2.0, height: 1.0, rotation: 0.0, side: "TOP".into(), outline: vec![], pin1: None, pins: vec![] });
+        let mut p = PackageTemplate::new("CHIP", 3, 1.702, 1.2, 1.3);
+        p.pads_relative = vec![PadRel::new(1, -0.851, 0.0, 1.2, 1.3, "right"), PadRel::new(2, 0.851, 0.0, 1.2, 1.3, "left"), PadRel::new(3, 0.951, 0.0, 0.08, 0.3, "left")];
+        e.packages.insert("CHIP".into(), p);
+        handle(&mut e, "POST", "/api/package/CHIP/freehand", json!({"ignored": [[0.951, 0.0]], "shapes": []}).as_object().unwrap(), &empty);
+        handle(&mut e, "POST", "/api/generate_all", &empty, &empty);
+        let hidden = |x: f64| e.apertures.iter().find(|a| (a.cx - x).abs() < 0.001 && (a.cy - 10.0).abs() < 0.01).unwrap().custom_slices.as_ref().is_some_and(|s| s.is_empty());
+        assert!(hidden(10.951), "ausgeblendetes Fingerpad hat Paste");
+        assert!(!hidden(10.851), "großes Nachbarpad mit ausgeblendet");
+        assert!(!hidden(9.149));
     }
 
     #[test]
