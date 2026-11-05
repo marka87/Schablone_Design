@@ -333,7 +333,10 @@ pub fn rule_from_pcbi(used: &str, settings_xml: &str, inherit_if_empty: bool) ->
         }
         RULE_TAKE => {
             r = PackageRule::with("take_existing", RULE_TAKE);
-            r.corner_radius = f("CornerRadiusMM").unwrap_or(r.corner_radius);
+            // Radius nur aus dem eigenen Skript; leere oder übrig gebliebene Einstellungen einer früheren Regel
+            // (z. B. HandleByPackageGroup) bedeuten in PCB-I: Kundenpaste unverändert, ohne Abrundung
+            let own = s.is_some_and(|n| n.name == "StencilScriptTakeExisting");
+            r.corner_radius = if own { f("CornerRadiusMM").unwrap_or(0.0) } else { 0.0 };
         }
         RULE_IGNORE => r = PackageRule::with("ignore", RULE_IGNORE),
         other => {
@@ -1028,5 +1031,15 @@ mod tests {
         assert!(n.child("d").is_some());
         assert_eq!(n.text, "<raw>");
         assert!(parse_xml("<a><b></a>").is_err());
+    }
+
+    #[test]
+    fn take_existing_radius_only_from_own_script() {
+        // Leere Einstellungen und Reste einer früheren Regel (Export 2026-11-05): ohne Abrundung
+        assert_eq!(rule_from_pcbi(RULE_TAKE, "", false).0.corner_radius, 0.0);
+        let leftover = "<?xml version=\"1.0\"?><StencilScriptHandleByPackageGroup><CornerRadiusMM>0.075</CornerRadiusMM></StencilScriptHandleByPackageGroup>";
+        assert_eq!(rule_from_pcbi(RULE_TAKE, leftover, false).0.corner_radius, 0.0);
+        let own = "<?xml version=\"1.0\"?><StencilScriptTakeExisting><CornerRadiusMM>0.05</CornerRadiusMM></StencilScriptTakeExisting>";
+        assert_eq!(rule_from_pcbi(RULE_TAKE, own, false).0.corner_radius, 0.05);
     }
 }
