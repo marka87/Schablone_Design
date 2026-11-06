@@ -603,8 +603,6 @@ fn pin_in_paste_geometry(pad: &PadCtx, rule: &PackageRule, cx: f64, cy: f64, w_e
 /// Regel "Package-Gruppe" (angelehnt an PCB Investigator "Handle Stencil Creation by Package Group"):
 /// - BGA: runde/quadratische Pads ≤ BGA-Schwelle → 1:1-Form minus Undersize
 /// - Große Flächen (beide Seiten ≥ 2 × Mindestfeldgröße) → Array-Felder mit Feldabstand und Flächennutzung
-/// - 2-Pin-Chips mit Pad > Chip-Schwelle → HouseBuilder; Pads kleiner als "Invert House" → Inverted House
-///   mit zusätzlicher Mini-Chip-Reduktion
 /// - sonst Rechteck mit Undersize und Eckradius
 fn package_group_geometry(pad: &PadCtx, rule: &PackageRule, cx: f64, cy: f64, w_eff: f64, h_eff: f64) -> Vec<Slice> {
     let (pw, ph) = (pad.w, pad.h);
@@ -619,37 +617,9 @@ fn package_group_geometry(pad: &PadCtx, rule: &PackageRule, cx: f64, cy: f64, w_
     if rule.min_array_field > 0.0 && small >= 2.0 * rule.min_array_field && pad.pin_count != 2 {
         return array_fields(cx, cy, w_eff, h_eff, rule.min_array_field, rule.distance_array_fields, rule.utilization_array_pct / 100.0, rule.corner_radius);
     }
-    // 2-Pin-Chips: bis zur Chip-Schwelle abgerundetes Rechteck (Abgleich mit PCB-I-Referenzjob:
-    // 0201…0603, SOD923 werden nicht als Haus geöffnet); darüber Haus bzw. Inverted House
-    if pad.pin_count == 2 && large > rule.chip_threshold_houses {
-        let mut r = rule.clone();
-        let (mut w, mut h) = (w_eff, h_eff);
-        if small < rule.invert_house_below {
-            r.rule_type = "inverted_house_builder".into();
-            w = (w - 2.0 * rule.mini_chip_reduction).max(0.04);
-            h = (h - 2.0 * rule.mini_chip_reduction).max(0.04);
-        } else {
-            r.rule_type = "house_builder".into();
-        }
-        if rule.utilization_house_pct > 0.0 {
-            let s = (rule.utilization_house_pct / 100.0).clamp(0.05, 1.0).sqrt();
-            w *= s;
-            h *= s;
-        }
-        r.undersize_w = 0.0;
-        r.undersize_h = 0.0;
-        r.offset_x = 0.0;
-        r.offset_y = 0.0;
-        r.offset_move_away = 0.0;
-        r.toe_heel_shift = 0.0;
-        let sub = PadCtx { w, h, cx, cy, mask: None, ..*pad };
-        if let Some(mut g) = generate_rule_aperture_geometry(&sub, &r) {
-            for s in g.iter_mut() {
-                s.kind = Some(format!("package_group_{}", r.rule_type));
-            }
-            return g;
-        }
-    }
+    // 2-Pin-Teile immer abgerundetes Rechteck: PCB-I öffnet große Chips/Dioden/Induktivitäten (> Chip-Schwelle)
+    // nicht als Haus (HMIP2240); kleine Chips bekommen dort ein Haus nur bei Grabstein-/Kurzschlussrisiko,
+    // dessen Berechnung unbekannt ist. shortcut: kein Haus in der Gruppenregel, bei bekannter Risikoregel nachrüsten
     vec![rounded_slice(cx, cy, w_eff, h_eff, rule.corner_radius, "package_group_rect")]
 }
 
@@ -929,10 +899,11 @@ mod tests {
         let s = generate_rule_aperture_geometry(&chip, &rule).unwrap();
         assert_eq!(s[0].kind.as_deref(), Some("package_group_rect"));
         assert!((s[0].w - 0.51).abs() < 1e-6 && (s[0].h - 0.84).abs() < 1e-6, "{:?}", (s[0].w, s[0].h));
-        // großer 2-Pin-Leistungschip (> Chip-Schwelle) → HouseBuilder
+        // großer 2-Pin-Leistungschip (> Chip-Schwelle) → auch Rechteck, kein Haus (PCB-I HMIP2240)
         let big = PadCtx { pin_count: 2, ..PadCtx::new(1.2, 2.8, 0.0, 0.0, "right") };
         let s = generate_rule_aperture_geometry(&big, &rule).unwrap();
-        assert_eq!(s[0].kind.as_deref(), Some("package_group_house_builder"));
+        assert_eq!(s[0].kind.as_deref(), Some("package_group_rect"));
+        assert!((s[0].w - 1.15).abs() < 1e-6 && (s[0].h - 2.75).abs() < 1e-6, "{:?}", (s[0].w, s[0].h));
         // BGA-Pad (fast quadratisch, ≤ BGA-Schwelle) → rund
         let ball = PadCtx { pin_count: 196, copper: Some((0.3, 0.3, true)), ..PadCtx::new(0.3, 0.3, 0.0, 0.0, "center") };
         let s = generate_rule_aperture_geometry(&ball, &rule).unwrap();
