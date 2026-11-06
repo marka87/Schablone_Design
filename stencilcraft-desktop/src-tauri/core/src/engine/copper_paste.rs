@@ -135,9 +135,12 @@ impl StencilEngine {
         let ids: Vec<usize> = (start..self.apertures.len()).collect();
         self.regenerate_ids(&ids);
         // Gezielt übernommene Pads (z. B. Zugentlastung) behalten ihre Kupferform als Öffnung,
-        // auch wenn die Regel "Take Existing" keine Paste erzeugt
+        // auch wenn die Regel "Take Existing" keine Paste erzeugt – nicht bei "Ignore" (bewusst ohne Paste)
         if package.is_some() {
             for &id in &ids {
+                if self.pin_ignored(&self.apertures[id]) {
+                    continue;
+                }
                 let ap = &mut self.apertures[id];
                 if ap.custom_slices.as_ref().is_some_and(|s| s.is_empty()) {
                     ap.custom_slices = None;

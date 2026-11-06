@@ -1,7 +1,7 @@
 //! Regelhierarchie wie im PCB Investigator:
 //! Bauteilregel (RefDes) → Zonenregel → Package-Regel (+ Pin-Anpassung) → Gruppenregel ("Inherit").
 
-use super::rules::{generate_rule_aperture_geometry, shape_true_opening, take_existing_rounded, PadCtx};
+use super::rules::{generate_rule_aperture_geometry, resolve_pin_rule, shape_true_opening, take_existing_rounded, PadCtx};
 use super::types::*;
 use super::StencilEngine;
 use serde_json::{json, Map, Value};
@@ -104,6 +104,13 @@ impl StencilEngine {
         }
     }
 
+    /// Pin bewusst ohne Paste: wirksame Regel (mit Pin-Anpassung) ist "Ignore".
+    pub fn pin_ignored(&self, ap: &ApertureItem) -> bool {
+        let (rule, _) = self.effective_rule(ap);
+        let ov = self.packages.get(&self.resolve_alias(&ap.package_name)).and_then(|p| p.pad_overrides.get(&ap.pin_number));
+        ov.map_or(rule.rule_type.clone(), |o| resolve_pin_rule(&rule, o).rule_type) == "ignore"
+    }
+
     /// Bohrdurchmesser eines Pads (THT oder Via im Pad): nur Bohrungen, deren Mitte im Pad (w × h um x, y) liegt.
     /// Vias neben kleinen Pads zählen nicht (früher 0,3 mm Mindestradius, ordnete Nachbar-Vias falschen Pins zu).
     pub fn drill_at(&self, x: f64, y: f64, w: f64, h: f64) -> Option<f64> {
@@ -112,7 +119,9 @@ impl StencilEngine {
 
     /// Öffnungen neu berechnen (manuell bearbeitete bleiben unverändert).
     pub fn regenerate_ids(&mut self, ids: &[usize]) -> usize {
-        let ids: Vec<usize> = ids.iter().copied().filter(|&i| i < self.apertures.len() && !self.apertures[i].is_manually_overridden).collect();
+        // Übernommene Kupferpads ohne eigene Form (Zugentlastung) folgen weiter der Regel, z. B. später "Ignore"
+        let free = |a: &ApertureItem| !a.is_manually_overridden || (a.from_copper && a.custom_slices.as_ref().map_or(true, |s| s.is_empty()));
+        let ids: Vec<usize> = ids.iter().copied().filter(|&i| i < self.apertures.len() && free(&self.apertures[i])).collect();
         let pitches = self.aperture_pitches(&ids);
         let mut updates = Vec::with_capacity(ids.len());
         for &id in &ids {
@@ -339,5 +348,36 @@ mod tests {
         assert!(e.undo().is_some());
         assert!(e.undo().is_some());
         assert!(!e.component_rules.contains_key(&refdes));
+    }
+
+    #[test]
+    fn ignore_removes_taken_over_copper_pads() {
+        let root = std::env::temp_dir().join("stencilcraft_ignore_test");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let gp = root.join("r_top_paste.ger");
+        std::fs::write(&gp, "%FSLAX46Y46*%%MOMM*%%ADD10R,1.2X1.3*%D10*
+X9149000Y10000000D03*
+X10851000Y10000000D03*
+M02*").unwrap();
+        let mut e = StencilEngine::new(0.12, root.clone());
+        e.import_files_or_zip(&[gp.to_string_lossy().to_string()], "top", true).unwrap();
+        let empty = Map::new();
+        // Pad 0: per "Add all as paste" übernommenes Kupfer, Pad 1: von Hand geformt
+        for (i, a) in e.apertures.iter_mut().enumerate() {
+            a.from_copper = true;
+            a.is_manually_overridden = true;
+            a.custom_slices = if i == 0 { None } else { Some(vec![crate::engine::types::Slice::rect(a.cx, a.cy, 0.5, 0.5)]) };
+        }
+        let pkg = e.apertures[0].package_name.clone();
+        handle(&mut e, "POST", &format!("/api/package/{pkg}/rule"), json!({"rule_type": "ignore"}).as_object().unwrap(), &empty);
+        e.generate_all();
+        assert!(e.pin_ignored(&e.apertures[0]));
+        assert_eq!(e.apertures[0].custom_slices.as_ref().map(|s| s.len()), Some(0), "Ignore: keine Paste");
+        assert_eq!(e.apertures[1].custom_slices.as_ref().map(|s| s.len()), Some(1), "Handform bleibt");
+        // zurück auf Take Existing: Kupferform wieder da
+        handle(&mut e, "POST", &format!("/api/package/{pkg}/rule"), json!({"rule_type": "take_existing"}).as_object().unwrap(), &empty);
+        e.generate_all();
+        assert!(e.apertures[0].custom_slices.is_none());
     }
 }

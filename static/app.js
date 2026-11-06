@@ -2512,15 +2512,18 @@ function setupEventListeners() {
             }
             return;
         }
-        // Stencil Generator: Pfeil hoch/runter geht in der Package-Liste zum vorigen/nächsten Package
+        // Stencil Generator: Pfeil hoch/runter geht in der Package-Liste zum vorigen/nächsten Eintrag, aufgeklappte Pins eingeschlossen
         if (currentWorkspaceMode !== "board" && (e.key === "ArrowUp" || e.key === "ArrowDown") && !e.defaultPrevented) {
-            const items = [...document.querySelectorAll("#pkgTreeList .pkg-tree-item")];
-            const i = items.findIndex(el => el.classList.contains("active"));
+            const items = [...document.querySelectorAll("#pkgTreeList .pkg-tree-item, #pkgTreeList .pkg-pin-item:not(.pin-sketch)")];
+            const pinAt = items.findIndex(el => el.classList.contains("pkg-pin-item") && el.classList.contains("active"));
+            const i = pinAt >= 0 ? pinAt : items.findIndex(el => el.classList.contains("active"));
             const next = items[Math.min(items.length - 1, Math.max(0, i + (e.key === "ArrowDown" ? 1 : -1)))];
             if (next && next !== items[i]) {
                 e.preventDefault();
-                next.click();
-                next.scrollIntoView({ block: "nearest" });
+                // vom ersten Pin zurück aufs eigene Package: nur Pin-Auswahl aufheben, Package nicht neu laden
+                if (next.classList.contains("active") && !next.classList.contains("pkg-pin-item")) { openAllPinsBar(); renderPkgTree(); }
+                else next.click();
+                (next.isConnected ? next : document.querySelector("#pkgTreeList .pkg-pin-item.active, #pkgTreeList .pkg-tree-item.active"))?.scrollIntoView({ block: "nearest" });
             }
             return;
         }
