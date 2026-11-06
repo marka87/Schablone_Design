@@ -602,11 +602,9 @@ fn pin_in_paste_geometry(pad: &PadCtx, rule: &PackageRule, cx: f64, cy: f64, w_e
 
 /// Regel "Package-Gruppe" (angelehnt an PCB Investigator "Handle Stencil Creation by Package Group"):
 /// - BGA: runde/quadratische Pads ≤ BGA-Schwelle → 1:1-Form minus Undersize
-/// - Große Flächen (beide Seiten ≥ 2 × Mindestfeldgröße) → Array-Felder mit Feldabstand und Flächennutzung
 /// - sonst Rechteck mit Undersize und Eckradius
 fn package_group_geometry(pad: &PadCtx, rule: &PackageRule, cx: f64, cy: f64, w_eff: f64, h_eff: f64) -> Vec<Slice> {
     let (pw, ph) = (pad.w, pad.h);
-    let small = pw.min(ph);
     let large = pw.max(ph);
     let squareish = (pw - ph).abs() <= 0.1 * large;
 
@@ -614,9 +612,8 @@ fn package_group_geometry(pad: &PadCtx, rule: &PackageRule, cx: f64, cy: f64, w_
     if pad.round || (squareish && large <= rule.bga_threshold_square && pad.pin_count != 2) {
         return vec![circle_slice(cx, cy, w_eff.min(h_eff), "package_group_bga")];
     }
-    if rule.min_array_field > 0.0 && small >= 2.0 * rule.min_array_field && pad.pin_count != 2 {
-        return array_fields(cx, cy, w_eff, h_eff, rule.min_array_field, rule.distance_array_fields, rule.utilization_array_pct / 100.0, rule.corner_radius);
-    }
+    // Große Pads bleiben ganz: PCB-I teilt sie in der Gruppenregel nicht (HMIP2240 bis 2,2×3,0, rigidflex bis 4,75 mm).
+    // shortcut: Grenze, ab der PCB-I doch Felder macht, unbekannt – bei Bedarf hier wieder einbauen
     // 2-Pin-Teile immer abgerundetes Rechteck: PCB-I öffnet große Chips/Dioden/Induktivitäten (> Chip-Schwelle)
     // nicht als Haus (HMIP2240); kleine Chips bekommen dort ein Haus nur bei Grabstein-/Kurzschlussrisiko,
     // dessen Berechnung unbekannt ist. shortcut: kein Haus in der Gruppenregel, bei bekannter Risikoregel nachrüsten
@@ -908,12 +905,11 @@ mod tests {
         let ball = PadCtx { pin_count: 196, copper: Some((0.3, 0.3, true)), ..PadCtx::new(0.3, 0.3, 0.0, 0.0, "center") };
         let s = generate_rule_aperture_geometry(&ball, &rule).unwrap();
         assert!(s[0].is_circle() && (s[0].w - 0.25).abs() < 1e-6);
-        // Thermal-Pad 4×4 mm im QFN → Array-Felder mit ≈ 40 % Fläche
+        // großes Pad 4×4 mm → ganz, keine Array-Felder (wie PCB-I)
         let th = PadCtx { pin_count: 49, ..PadCtx::new(4.0, 4.0, 0.0, 0.0, "center") };
         let s = generate_rule_aperture_geometry(&th, &rule).unwrap();
-        assert!(s.len() >= 4);
-        let area: f64 = s.iter().map(|x| x.w * x.h).sum();
-        assert!(area > 0.25 * 15.8 && area < 0.6 * 15.8, "Fläche {area}");
+        assert_eq!(s.len(), 1);
+        assert!((s[0].w - 3.95).abs() < 1e-6 && (s[0].h - 3.95).abs() < 1e-6, "{:?}", (s[0].w, s[0].h));
         // BGA-Ball rund bleibt rund
         let bga = PadCtx { round: true, pin_count: 201, ..PadCtx::new(0.3, 0.3, 0.0, 0.0, "center") };
         assert!(generate_rule_aperture_geometry(&bga, &rule).unwrap()[0].is_circle());

@@ -22,7 +22,7 @@ fn status_color(s: &str) -> &'static str {
 pub fn rule_summary(r: &PackageRule) -> String {
     let base = format!("Undersize {:.3} · R {:.3}", r.undersize_w, r.corner_radius);
     match r.rule_type.as_str() {
-        "package_group" => format!("Package-Gruppe · {base} · Array ≥{:.2} mm / {:.0} %", r.min_array_field, r.utilization_array_pct),
+        "package_group" => format!("Package-Gruppe · {base}"),
         "simple_rect" if r.size_w > 0.0 || r.size_h > 0.0 => format!("Rechteck fest {:.3}×{:.3} mm", r.size_w, r.size_h),
         "simple_rect" => format!("Rechteck · {base}"),
         "house_builder" => format!("HouseBuilder · {base} · Cut {:.0} %", r.house_cut_pct),
