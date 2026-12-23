@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dev_server",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": ["-NoProfile", "-Command", "$env:STENCILCRAFT_HOME='C:\\Users\\anma\\AppData\\Local\\Temp\\claude\\C--git-Schablone-Design\\937a8218-d7ca-4b06-ae62-9f95c58ac10b\\scratchpad\\home'; cd stencilcraft-desktop/src-tauri; cargo run --release -p stencil_core --example dev_server"],
+      "port": 8765
+    }
+  ]
+}
